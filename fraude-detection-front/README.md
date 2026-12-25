@@ -15,22 +15,63 @@ el backend necesita `FRAUDE_COOKIE_SEGURA=false`.
 ```
 src/
 ├── index.css                 Tailwind 4: tokens del diseño en @theme (colores, fuentes, animaciones)
-├── App.tsx                   decide la pantalla según la sesión
+├── rutas.ts                  URLs de la app y reglas de redirección (probadas en rutas.test.ts)
+├── App.tsx                   aplica las redirecciones y decide la pantalla según la sesión
 ├── sesion/useSesion.ts       verifica la cookie al cargar y escucha el aviso de sesión expirada
 ├── pantallas/
-│   ├── PantallaLogin.tsx     acceso + curva de Benford
-│   └── analisis/             formulario (CSV o montos pegados), expediente de resultados, historial
-├── componentes/              Marca, Sello (dictamen), GraficoDigitos (SVG), Aviso
-└── utilidades/               formato es-VE, etiquetas, lectura de montos "1.234,56"
+│   ├── PantallaLogin.tsx…    ingreso, doble factor y cambio de contraseña
+│   ├── cuenta/               perfil y los formularios que comparte con el ingreso
+│   └── analisis/             armazón de la app, formulario, historial, resultado y seguridad
+├── componentes/              Roseta, MenuUsuario, Dialogo, GraficoDigitos (SVG), Campos, Aviso, Desplegable, Nivel…
+└── utilidades/
+    ├── csv.ts                reconoce el formato de un extracto (codificación, separadores, columna)
+    ├── explicacion.ts        traduce el resultado estadístico a frases llanas
+    └── …                     formato es-VE, etiquetas, lectura de montos "1.234,56"
 ```
 
-Todo el CSS lo maneja **Tailwind 4** (plugin `@tailwindcss/vite`, sin archivo de configuración):
-los tokens de `@theme` generan clases como `bg-papel`, `text-sello`, `font-serif` o `animate-estampar`.
-Utilidades propias: `cifra` (números tabulares), `rotulo` (rótulos de sección) y `grano` (textura).
+### Rutas
 
-Las fuentes (Instrument Serif, Archivo, IBM Plex Mono) se sirven desde el propio sitio vía
-`@fontsource`: la CSP de producción (`font-src 'self'`) bloquearía Google Fonts. El gráfico es SVG
-propio, sin librerías. Verificado con la CSP de producción: cero violaciones.
+Es una SPA con React Router: cada pantalla tiene su URL, así que recargar, «atrás» y los enlaces
+directos funcionan. En producción Caddy devuelve `index.html` para cualquier ruta (`try_files`).
+
+| Ruta | Pantalla |
+|---|---|
+| `/` | redirige a `/analisis/nuevo` (o a `/login` sin sesión) |
+| `/login`, `/login/verificacion` | ingreso y código de doble factor |
+| `/cuenta/contrasena`, `/cuenta/segundo-factor` | pasos obligatorios antes de usar la app |
+| `/dashboard` | panel: métricas de los análisis por periodo (se llega desde el logotipo) |
+| `/analisis` | historial |
+| `/analisis/nuevo` | formulario (sigue montado al cambiar de página: no se pierde lo escrito) |
+| `/analisis/:id` | un análisis guardado |
+| `/analisis/sin-guardar` | resultado que no se guardó: vive en memoria, al recargar lleva a `/analisis` |
+| `/auditoria` | registro de seguridad, solo administradores |
+| `/perfil` | la propia cuenta: nombre visible, contraseña y verificación en dos pasos |
+
+`redireccion()` en `rutas.ts` es la única regla de acceso: envía al paso de ingreso que falte y, al
+terminar, devuelve a la página que se pedía (guardada en el estado del historial, nunca en la URL, y
+solo si es interna). Es comodidad, no seguridad: los permisos los hace cumplir la API.
+
+```bash
+pnpm test           # rutas, detección de CSV y explicación del resultado, con el runner de Node
+```
+
+### Diseño
+
+La idea es el **papel de seguridad** de cheques y billetes: fondo verde agua, tinta petróleo y hojas
+blancas. Lo único ornamental es la **roseta** (`componentes/Roseta.tsx`), y además informa: cada
+pétalo es un primer dígito, así que sale regular con montos naturales y deforme si están fabricados.
+
+- **Tailwind 4** sin archivo de configuración: los tokens de `@theme` (`src/index.css`) generan las
+  clases (`bg-papel`, `text-petroleo`) y las piezas comunes son utilidades: `titulo`, `cifra`,
+  `hoja`, `control`, `etiqueta`, `boton-primario`, `boton-secundario`, `enlace`.
+- **Una sola familia**, Archivo Variable, servida desde el propio sitio vía `@fontsource`: la CSP de
+  producción (`font-src 'self'`) bloquearía Google Fonts.
+- **El resultado responde primero** (qué tan naturales parecen los montos), luego explica qué se
+  revisó y deja la estadística en «Detalle técnico». Si no hubo datos suficientes lo dice, en vez de
+  mostrar un «riesgo bajo» que nadie comprobó.
+- **Cada alerta se explica y lleva a algo**: qué puede significar, qué causas normales tiene y qué
+  hacer (`GUIA` en `explicacion.ts`), y debajo las operaciones concretas para empezar a revisar.
+- **El color nunca va solo**: cada estado lleva también texto, icono o forma.
 
 ### Capa `src/api`
 

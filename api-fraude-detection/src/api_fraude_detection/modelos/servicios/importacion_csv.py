@@ -9,12 +9,14 @@ import io
 import unicodedata
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, ValidationError
 
 from ...core.errores import DatosInsuficientes
 from ..dominio.transacciones import Transaccion
+
+CampoTransaccion = Literal["id", "monto", "moneda", "fecha", "canal", "tipo", "cuenta", "tasa_bcv"]
 
 
 class FormatoCSV(BaseModel):
@@ -23,8 +25,8 @@ class FormatoCSV(BaseModel):
     formato_fecha: str = Field(default="%d/%m/%Y", max_length=20)
     codificacion: Literal["utf-8", "utf-8-sig", "latin-1"] = "utf-8-sig"
     omitir_filas_invalidas: bool = False
-    # campo de Transaccion -> nombre de la columna en el archivo
-    columnas: dict[str, str] = Field(
+    # campo de Transaccion -> nombre de la columna en el archivo (solo campos conocidos)
+    columnas: dict[CampoTransaccion, Annotated[str, Field(min_length=1, max_length=100)]] = Field(
         default_factory=lambda: {
             "id": "id",
             "monto": "monto",
@@ -91,11 +93,12 @@ def leer_transacciones_csv(
     transacciones: list[Transaccion] = []
     errores: list[str] = []
     omitidas = 0
-    for numero, fila in enumerate(lector, start=2):
+    for fila in lector:
+        numero = lector.line_num  # la que se ve al abrir el archivo, contando líneas en blanco
         if len(transacciones) >= max_filas:
             raise DatosInsuficientes(f"El archivo supera el máximo de {max_filas} filas")
         fila = {k.strip().lower(): (v or "").strip() for k, v in fila.items() if isinstance(k, str)}
-        datos: dict = {}
+        datos: dict = {"fila": numero}
         try:
             for campo, columna in columnas.items():
                 valor = fila.get(columna, "")

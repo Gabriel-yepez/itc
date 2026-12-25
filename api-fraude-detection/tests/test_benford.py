@@ -48,6 +48,13 @@ def test_primer_digito_benford_clasico():
         ("98765", PruebaBenford.PRIMEROS_DOS_DIGITOS, 98),
         ("12345.99", PruebaBenford.ULTIMOS_DOS_DIGITOS, 45),
         ("45", PruebaBenford.ULTIMOS_DOS_DIGITOS, None),
+        ("100", PruebaBenford.ULTIMOS_DOS_DIGITOS, 0),
+        ("1E+2", PruebaBenford.ULTIMOS_DOS_DIGITOS, 0),
+        ("1.23E+3", PruebaBenford.ULTIMOS_DOS_DIGITOS, 30),
+        ("0.75", PruebaBenford.ULTIMOS_DOS_DIGITOS, None),
+        # Sin construir el entero completo: antes este caso no terminaba (mil millones de cifras).
+        ("1E+999999999", PruebaBenford.ULTIMOS_DOS_DIGITOS, 0),
+        ("1E+999999999", PruebaBenford.PRIMER_DIGITO, 1),
     ],
 )
 def test_extraer_digito(monto, prueba, esperado):
@@ -74,13 +81,13 @@ def test_datos_inventados_no_conforman():
     primer = next(p for p in resultado.pruebas if p.prueba is PruebaBenford.PRIMER_DIGITO)
     assert primer.conformidad is Conformidad.NO_CONFORMIDAD
     assert resultado.nivel_riesgo in (NivelRiesgo.ALTO, NivelRiesgo.CRITICO)
-    assert any("órdenes de magnitud" in a for a in resultado.advertencias)
+    assert any("tamaño parecido" in a for a in resultado.advertencias)
 
 
 def test_muestra_pequena_no_puntua():
     resultado = DetectorBenford().analizar(_txs(montos_inventados(50)), ParametrosDeteccion())
     assert all(p.puntos == 0 for p in resultado.pruebas)
-    assert any("Solo 50" in a for a in resultado.advertencias)
+    assert any("Solo hay 50" in a for a in resultado.advertencias)
 
 
 def test_parametro_tamano_muestra_cambia_el_resultado():

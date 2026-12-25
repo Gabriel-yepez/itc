@@ -18,6 +18,10 @@ uv run api-fraude-detection   # http://127.0.0.1:8000/docs
 uv run pytest                 # corre contra la base fraude_pruebas
 ```
 
+La configuración `api-verificacion` de `.claude/launch.json` lee sus variables de
+`.env.verificacion`, que git ignora. En otro equipo, créelo a partir de `.env.example` apuntando a
+`fraude_pruebas`. No escriba credenciales en `launch.json`: ese archivo sí se publica.
+
 Al iniciar, la API aplica las migraciones de Alembic pendientes y crea el usuario
 administrador (si la BD está vacía) y el perfil predeterminado **"Banca venezolana - referencia"**.
 
@@ -92,7 +96,7 @@ HTTP ─► ruta ─► Controlador ─► Servicio (Modelo) ─► Repositorio 
 | Token de sesión opaco | 256 bits, en cookie `sid` **HttpOnly + Secure + SameSite=Strict**; en BD solo se guarda su SHA-256 |
 | CSRF | Cookie `csrf_token` legible + cabecera `X-CSRF-Token` obligatoria en POST/PATCH/DELETE (hash ligado a la sesión) |
 | Contraseñas | Argon2id, rehash automático, verificación señuelo contra enumeración de usuarios |
-| Fuerza bruta | Bloqueo temporal tras N intentos fallidos (configurable) |
+| Fuerza bruta | Bloqueo temporal tras N intentos fallidos (configurable). Mismo cupo para el ingreso, el código, cambiar la contraseña y configurar o quitar el doble factor |
 | Expiración | Por inactividad (30 min) y absoluta (8 h); logout y cambio de contraseña revocan en servidor |
 | Roles | `admin` gestiona usuarios y perfiles; `analista` ejecuta y consulta sus análisis |
 | Cabeceras | HSTS, `X-Frame-Options`, `nosniff`, `no-store`, CORS con credenciales solo a orígenes configurados |
@@ -106,11 +110,12 @@ de la cookie `csrf_token` (o el devuelto por `/auth/login`).
 |---|---|---|
 | POST | `/auth/login` · `/auth/logout` · `/auth/cambiar-contrasena` | — / sesión |
 | GET | `/auth/sesion` | sesión |
+| PATCH | `/auth/perfil` (nombre visible) | sesión |
 | GET/POST/PATCH | `/usuarios` | admin |
 | GET | `/perfiles`, `/perfiles/{id}`, `/perfiles/parametros/referencia`, `/perfiles/parametros/esquema` | sesión |
 | POST/PATCH/DELETE | `/perfiles` | admin |
 | POST | `/analisis` (JSON) · `/analisis/csv` (multipart) | sesión |
-| GET | `/analisis`, `/analisis/{id}` | sesión (analista: solo los propios) |
+| GET | `/analisis`, `/analisis/{id}`, `/analisis/metricas?periodo=30d\|90d\|12m` | sesión (analista: solo los propios) |
 
 ```json
 POST /analisis
@@ -126,7 +131,13 @@ POST /analisis
 
 Los parámetros efectivos son: perfil indicado (o el predeterminado) + sobrescrituras de la
 petición (los objetos anidados se combinan campo a campo). Se guardan con el resultado para
-auditoría; las transacciones no se almacenan.
+auditoría. El archivo no se almacena: de las operaciones solo quedan las señaladas (hasta 100 por
+análisis), cifradas dentro del resultado.
+
+`operaciones_senaladas` trae las que conviene revisar primero, con los motivos de cada una y su
+`fila` en el archivo. Van antes las que reúnen más señales **distintas** (las pruebas que miran las
+mismas cifras cuentan como una). `total_senaladas` dice cuántas coinciden en total. Coincidir con
+una señal no significa que la operación sea fraudulenta.
 
 ## Qué se detecta
 

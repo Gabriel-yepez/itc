@@ -1,77 +1,48 @@
 @import 'tailwindcss';
 
 /* ==========================================================================
-   Expediente forense — sistema de diseño en Tailwind
-   Papel de libro contable, tinta y un único acento: el rojo del sello de auditoría.
-   Cada token genera sus clases: bg-papel, text-sello, border-linea, font-serif, animate-estampar...
+   Papel de seguridad — sistema de diseño en Tailwind
+   El verde agua de los cheques, tinta petróleo y hojas blancas. Lo único ornamental es la
+   roseta (componentes/Roseta.tsx); todo lo demás se queda callado.
+   Cada token genera sus clases: bg-papel, text-petroleo, border-linea...
    ========================================================================== */
 
 @theme {
-  --color-papel: #f2ede3;
-  --color-papel-hondo: #e8e0cf;
-  --color-papel-claro: #f8f5ee;
-  --color-tinta: #17140f;
-  --color-tinta-media: #3b362d;
-  --color-tinta-suave: #6b6457;
-  --color-linea: #d3c9b5;
-  --color-linea-fuerte: #a99f8a;
+  --color-papel: #edf3f2;
+  --color-papel-hondo: #dde8e7;
+  --color-hoja: #ffffff;
+  --color-tinta: #0c2b34;
+  --color-tinta-media: #35525b;
+  --color-tinta-suave: #546b73;
+  --color-linea: #cddada;
+  --color-linea-fuerte: #7a9298;
 
-  --color-sello: #b5321b;
-  --color-sello-hondo: #8a2312;
-  --color-ocre: #a8701a;
-  --color-conforme: #2e6a4c;
+  /* Acción: botones, enlaces, foco. */
+  --color-petroleo: #0a6273;
+  --color-petroleo-hondo: #074955;
+  /* Segunda tinta de la roseta. No se usa en la interfaz. */
+  --color-rosa: #d97a98;
 
-  --color-riesgo-bajo: #2e6a4c;
-  --color-riesgo-medio: #a8701a;
-  --color-riesgo-alto: #c4501f;
-  --color-riesgo-critico: #8a2312;
+  --color-riesgo-bajo: #1c7a4b;
+  --color-riesgo-medio: #946200;
+  --color-riesgo-alto: #c2410c;
+  --color-riesgo-critico: #b0123b;
 
-  /* Titulares editoriales, interfaz y cifras tabulares de libro contable. */
-  --font-serif: 'Instrument Serif', 'Times New Roman', serif;
+  /* Fondos de aviso. */
+  --color-petroleo-claro: #e6f1f3;
+  --color-riesgo-medio-claro: #fcf4e0;
+  --color-riesgo-critico-claro: #fcedf1;
+
   --font-sans: 'Archivo Variable', 'Helvetica Neue', sans-serif;
-  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
 
   --ease-papel: cubic-bezier(0.2, 0.7, 0.2, 1);
-
-  --shadow-papel: 0 1px 0 rgb(23 20 15 / 4%), 0 12px 32px -18px rgb(23 20 15 / 35%);
-
-  --animate-aparecer: aparecer 420ms var(--ease-papel) both;
-  --animate-estampar: estampar 520ms var(--ease-papel) both;
-  --animate-crecer: crecer 900ms var(--ease-papel) both;
+  --animate-crecer: crecer 600ms var(--ease-papel) both;
   --animate-barrido: barrido 1.4s ease-in-out infinite;
-
-  @keyframes aparecer {
-    from {
-      opacity: 0;
-      transform: translateY(10px);
-    }
-    to {
-      opacity: 1;
-      transform: none;
-    }
-  }
-
-  @keyframes estampar {
-    0% {
-      opacity: 0;
-      transform: rotate(-14deg) scale(1.6);
-    }
-    60% {
-      opacity: 1;
-      transform: rotate(-3deg) scale(0.96);
-    }
-    100% {
-      opacity: 1;
-      transform: rotate(-4deg) scale(1);
-    }
-  }
+  --animate-trazar: trazar 1.8s var(--ease-papel) both;
 
   @keyframes crecer {
     from {
       transform: scaleY(0);
-    }
-    to {
-      transform: scaleY(1);
     }
   }
 
@@ -83,12 +54,20 @@
       transform: translateX(250%);
     }
   }
+
+  /* La roseta se graba línea a línea (cada camino declara pathLength=1). */
+  @keyframes trazar {
+    from {
+      stroke-dashoffset: 1;
+    }
+    to {
+      stroke-dashoffset: 0;
+    }
+  }
 }
 
 @layer base {
   :root {
-    /* Grano del papel (SVG en data URI: permitido por la CSP img-src 'self' data:). */
-    --grano: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.09 0 0 0 0 0.08 0 0 0 0 0.06 0 0 0 0.07 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
     color-scheme: light;
     font-synthesis: none;
     text-rendering: optimizeLegibility;
@@ -96,34 +75,64 @@
   }
 
   body {
-    @apply min-h-screen bg-papel font-sans text-[15px] leading-normal text-tinta;
-    background-image: var(--grano);
+    @apply min-h-dvh bg-papel font-sans text-base leading-normal text-tinta;
+  }
+
+  button:not(:disabled),
+  summary,
+  select {
+    cursor: pointer;
   }
 
   :focus-visible {
-    @apply outline-2 outline-offset-2 outline-sello;
+    @apply outline-2 outline-offset-2 outline-petroleo;
   }
 
   ::selection {
-    @apply bg-sello text-papel-claro;
+    @apply bg-petroleo text-hoja;
   }
 }
 
-/* Utilidades propias del sistema (se usan como cualquier clase de Tailwind). */
+/* Piezas del sistema (se usan como cualquier clase de Tailwind). */
 
-/* Cifras tabulares: las columnas de números se alinean como en un libro contable. */
+/* Titulares: la misma familia, ancha y firme, como la numeración de un billete. */
+@utility titulo {
+  @apply font-semibold tracking-[-0.015em] text-balance;
+  font-stretch: 116%;
+}
+
+/* Cifras tabulares: las columnas de números se alinean. */
 @utility cifra {
-  @apply font-mono tracking-tight tabular-nums;
+  @apply tabular-nums;
 }
 
-/* Rótulo de sección de expediente: monoespaciado, versalitas espaciadas. */
-@utility rotulo {
-  @apply font-mono text-[0.7rem] font-medium tracking-[0.14em] text-tinta-suave uppercase;
+@utility etiqueta {
+  @apply block text-sm font-medium text-tinta;
 }
 
-/* Fondo de grano reutilizable (paneles, sello). */
-@utility grano {
-  background-image: var(--grano);
+@utility hoja {
+  @apply rounded-xl border border-linea bg-hoja;
+}
+
+/* Campos de texto y listas. En móvil 16px: con menos, iOS hace zoom al enfocar. */
+@utility control {
+  @apply mt-1.5 min-h-11 w-full min-w-0 rounded-md border border-linea-fuerte bg-hoja px-3 py-2 text-base text-tinta transition-colors placeholder:text-tinta-suave/70 hover:border-tinta-suave focus:border-petroleo focus:outline-2 focus:outline-offset-0 focus:outline-petroleo/30;
+}
+
+@utility boton {
+  @apply inline-flex min-h-11 items-center justify-center rounded-md px-5 py-2.5 text-center font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-55;
+}
+
+@utility boton-primario {
+  @apply boton bg-petroleo text-hoja hover:bg-petroleo-hondo disabled:hover:bg-petroleo;
+}
+
+@utility boton-secundario {
+  @apply boton border border-linea-fuerte bg-hoja text-tinta hover:border-petroleo hover:text-petroleo;
+}
+
+@utility enlace {
+  @apply font-medium text-petroleo underline decoration-petroleo/40 underline-offset-4 hover:decoration-petroleo;
 }
 
 @media (prefers-reduced-motion: reduce) {
