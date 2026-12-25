@@ -6,6 +6,7 @@ import type {
   Credenciales,
   RespuestaInicio,
   RespuestaSesion,
+  UsuarioPublico,
 } from '../tipos'
 
 export class AuthApi extends ApiBase {
@@ -47,6 +48,20 @@ export class AuthApi extends ApiBase {
     )
   }
 
+  /** Cierra todas las sesiones. El servidor lo rechaza si es obligatorio para el usuario. */
+  desactivarSegundoFactor(contrasena: string, codigo: string): Promise<void> {
+    return this.post<void, { contrasena: string; codigo: string }>(
+      '/auth/segundo-factor/desactivar',
+      { contrasena, codigo },
+      { notificarSesionExpirada: false },
+    )
+  }
+
+  /** Cambia el nombre visible de la propia cuenta (vacío para quitarlo). */
+  actualizarPerfil(nombre: string): Promise<UsuarioPublico> {
+    return this.patch<UsuarioPublico, { nombre: string }>('/auth/perfil', { nombre })
+  }
+
   cerrarSesion(): Promise<void> {
     return this.post<void>('/auth/logout')
   }
@@ -58,6 +73,7 @@ export class AuthApi extends ApiBase {
 
   /** Cierra todas las sesiones del usuario, incluida la actual. */
   cambiarContrasena(datos: CambioContrasena): Promise<void> {
-    return this.post<void, CambioContrasena>('/auth/cambiar-contrasena', datos)
+    // Un 401 aquí es la contraseña actual mal escrita: no debe sacar al usuario de la app.
+    return this.post<void, CambioContrasena>('/auth/cambiar-contrasena', datos, { notificarSesionExpirada: false })
   }
 }

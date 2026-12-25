@@ -20,3 +20,9 @@ class Transaccion(BaseModel):
     tasa_bcv: Importe | None = Field(
         default=None, description="Bs por USD vigente en la fecha de la operación"
     )
+    fila: int | None = Field(
+        default=None,
+        ge=1,
+        le=1_000_000_000,
+        description="Fila en el archivo de origen; si falta, se usa la posición en la lista",
+    )

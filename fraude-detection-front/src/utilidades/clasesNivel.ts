@@ -1,11 +1,11 @@
 import type { NivelRiesgo } from '../api'
 
 /** Clases completas por nivel (Tailwind solo genera clases que aparecen literalmente en el código). */
-export const COLOR_NIVEL: Record<NivelRiesgo, string> = {
-  bajo: 'text-riesgo-bajo border-riesgo-bajo',
-  medio: 'text-riesgo-medio border-riesgo-medio',
-  alto: 'text-riesgo-alto border-riesgo-alto',
-  critico: 'text-riesgo-critico border-riesgo-critico',
+export const ETIQUETA_NIVEL: Record<NivelRiesgo, string> = {
+  bajo: 'bg-riesgo-bajo/10 text-riesgo-bajo',
+  medio: 'bg-riesgo-medio/12 text-riesgo-medio',
+  alto: 'bg-riesgo-alto/10 text-riesgo-alto',
+  critico: 'bg-riesgo-critico text-hoja',
 }
 
 export const FONDO_NIVEL: Record<NivelRiesgo, string> = {

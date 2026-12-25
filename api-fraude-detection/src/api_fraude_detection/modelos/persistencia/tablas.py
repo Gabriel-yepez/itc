@@ -26,6 +26,7 @@ class UsuarioORM(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     nombre_usuario: Mapped[str] = mapped_column(String(64), unique=True)
+    nombre: Mapped[str] = mapped_column(String(80), server_default="")
     hash_contrasena: Mapped[str] = mapped_column(String(255))
     rol: Mapped[str] = mapped_column(String(20))
     activo: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))

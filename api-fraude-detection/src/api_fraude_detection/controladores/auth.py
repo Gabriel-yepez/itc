@@ -1,5 +1,5 @@
 from fastapi import Request, Response
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from ..core.config import Settings
 from ..modelos.servicios.autenticacion import ServicioAutenticacion, UsuarioAutenticado
@@ -10,6 +10,7 @@ from ..vistas.sesion import (
     RespuestaSesion,
     VistaSesion,
 )
+from ..vistas.usuarios import UsuarioPublico
 from .base import Solicitud
 from .usuarios import CONTRASENA
 
@@ -29,6 +30,21 @@ class SolicitudSegundoFactor(Solicitud):
 class SolicitudCambioContrasena(Solicitud):
     contrasena_actual: str = Field(min_length=1, max_length=128)
     contrasena_nueva: str = CONTRASENA
+
+
+class SolicitudPerfilPropio(Solicitud):
+    """Lo único que cada quien cambia de su cuenta. El usuario de ingreso identifica a la persona en
+    la auditoría y el rol da permisos: esos no se editan aquí."""
+
+    nombre: str = Field(max_length=80, description="Nombre visible; vacío para quitarlo")
+
+    @field_validator("nombre")
+    @classmethod
+    def _limpiar(cls, valor: str) -> str:
+        # Saltos de línea, controles y marcas de dirección permitirían suplantar otro texto.
+        if not valor.isprintable():
+            raise ValueError("contiene caracteres no permitidos")
+        return " ".join(valor.split())
 
 
 class SolicitudConfigurarSegundoFactor(Solicitud):
@@ -79,11 +95,20 @@ class ControladorAuth:
     def sesion_actual(self, actual: UsuarioAutenticado) -> RespuestaSesion:
         return self._vista.sesion_actual(actual)
 
+    def actualizar_perfil(
+        self, solicitud: SolicitudPerfilPropio, actual: UsuarioAutenticado
+    ) -> UsuarioPublico:
+        return self._vista.usuario(self._servicio.actualizar_perfil_propio(actual.usuario, solicitud.nombre))
+
     def cambiar_contrasena(
-        self, solicitud: SolicitudCambioContrasena, actual: UsuarioAutenticado, response: Response
+        self,
+        solicitud: SolicitudCambioContrasena,
+        actual: UsuarioAutenticado,
+        request: Request,
+        response: Response,
     ) -> None:
         self._servicio.cambiar_contrasena(
-            actual.usuario, solicitud.contrasena_actual, solicitud.contrasena_nueva
+            actual.usuario, solicitud.contrasena_actual, solicitud.contrasena_nueva, _ip(request)
         )
         self._vista.sesion_cerrada(response)
 
@@ -103,7 +128,13 @@ class ControladorAuth:
         return CodigosRecuperacion(codigos_recuperacion=codigos)
 
     def desactivar_segundo_factor(
-        self, solicitud: SolicitudDesactivarSegundoFactor, actual: UsuarioAutenticado, response: Response
+        self,
+        solicitud: SolicitudDesactivarSegundoFactor,
+        actual: UsuarioAutenticado,
+        request: Request,
+        response: Response,
     ) -> None:
-        self._servicio.desactivar_segundo_factor(actual.usuario, solicitud.contrasena, solicitud.codigo)
+        self._servicio.desactivar_segundo_factor(
+            actual.usuario, solicitud.contrasena, solicitud.codigo, _ip(request)
+        )
         self._vista.sesion_cerrada(response)

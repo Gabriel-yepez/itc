@@ -1,6 +1,14 @@
 import { ApiBase } from '../ApiBase'
 import { CONFIG_API } from '../config'
-import type { Analisis, OpcionesAnalisisCsv, Paginacion, ResumenAnalisis, SolicitudAnalisis } from '../tipos'
+import type {
+  Analisis,
+  Metricas,
+  OpcionesAnalisisCsv,
+  Paginacion,
+  PeriodoMetricas,
+  ResumenAnalisis,
+  SolicitudAnalisis,
+} from '../tipos'
 
 export class AnalisisApi extends ApiBase {
   /** Ejecuta las pruebas de Benford sobre las transacciones enviadas. */
@@ -31,6 +39,11 @@ export class AnalisisApi extends ApiBase {
   /** Historial: los analistas ven los suyos; los administradores, todos. */
   listar({ limite = 50, desplazamiento = 0 }: Paginacion = {}, signal?: AbortSignal): Promise<ResumenAnalisis[]> {
     return this.get<ResumenAnalisis[]>('/analisis', { params: { limite, desplazamiento }, signal })
+  }
+
+  /** Resumen para el panel, con el mismo alcance que el historial. */
+  metricas(periodo: PeriodoMetricas, signal?: AbortSignal): Promise<Metricas> {
+    return this.get<Metricas>('/analisis/metricas', { params: { periodo }, signal })
   }
 
   obtener(id: number, signal?: AbortSignal): Promise<Analisis> {

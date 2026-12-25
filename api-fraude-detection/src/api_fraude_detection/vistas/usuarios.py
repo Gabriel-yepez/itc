@@ -10,10 +10,12 @@ class UsuarioPublico(BaseModel):
 
     id: int
     nombre_usuario: str
+    nombre: str
     rol: Rol
     activo: bool
     debe_cambiar_contrasena: bool
     segundo_factor_activo: bool
+    segundo_factor_obligatorio: bool
     debe_configurar_segundo_factor: bool
     creado_en: datetime
 
@@ -26,10 +28,12 @@ class VistaUsuarios:
         return UsuarioPublico(
             id=usuario.id,
             nombre_usuario=usuario.nombre_usuario,
+            nombre=usuario.nombre,
             rol=usuario.rol,
             activo=usuario.activo,
             debe_cambiar_contrasena=usuario.debe_cambiar_contrasena,
             segundo_factor_activo=usuario.totp_activo,
+            segundo_factor_obligatorio=usuario.segundo_factor_obligatorio(self._exigir_segundo_factor_admin),
             debe_configurar_segundo_factor=usuario.debe_configurar_segundo_factor(
                 self._exigir_segundo_factor_admin
             ),

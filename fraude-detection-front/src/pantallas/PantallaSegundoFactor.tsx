@@ -2,7 +2,7 @@ import { useId, useRef, useState, type FormEvent } from 'react'
 
 import { ErrorApi } from '../api'
 import { Aviso } from '../componentes/Aviso'
-import { BotonPrincipal, CLASE_CAMPO, EncabezadoTarjeta, MarcoTarjeta } from '../componentes/MarcoTarjeta'
+import { MarcoCuenta } from '../componentes/MarcoCuenta'
 
 interface Props {
   onVerificar: (codigo: string) => Promise<void>
@@ -61,21 +61,22 @@ export function PantallaSegundoFactor({ onVerificar, onVolver }: Props) {
   }
 
   return (
-    <MarcoTarjeta accion={{ texto: 'Volver', onClick: onVolver }}>
-      <form onSubmit={enviar} noValidate>
-        <EncabezadoTarjeta rotulo="Verificación en dos pasos" titulo="Ingrese el código">
-          {recuperacion
-            ? 'Escriba uno de los códigos de recuperación que guardó al activar la verificación. Cada uno sirve una sola vez.'
-            : 'Abra su app de autenticación y escriba el código de 6 dígitos de esta cuenta.'}
-        </EncabezadoTarjeta>
-
-        <div className="mt-6 grid gap-4" aria-live="polite">
+    <MarcoCuenta
+      accion={{ texto: 'Volver', onClick: onVolver }}
+      titulo="Ingrese el código"
+      explicacion={
+        recuperacion
+          ? 'Escriba uno de los códigos de recuperación que guardó. Cada uno sirve una sola vez.'
+          : 'Abra su app de autenticación y escriba el código de 6 dígitos de esta cuenta.'
+      }
+    >
+      <form onSubmit={enviar} noValidate className="mt-7 grid gap-5">
+        <div className="grid empty:hidden" aria-live="polite">
           {error && <Aviso titulo="No se pudo verificar">{error}</Aviso>}
         </div>
-
-        <div className="mt-6">
-          <label htmlFor={`${id}-codigo`} className="rotulo">
-            {recuperacion ? 'Código de recuperación' : 'Código'}
+        <div>
+          <label htmlFor={`${id}-codigo`} className="etiqueta">
+            {recuperacion ? 'Código de recuperación' : 'Código de 6 dígitos'}
           </label>
           <input
             ref={campo}
@@ -88,24 +89,20 @@ export function PantallaSegundoFactor({ onVerificar, onVolver }: Props) {
             placeholder={recuperacion ? 'abcde-fghjk' : '000000'}
             value={codigo}
             onChange={(e) => cambiarCodigo(e.target.value)}
-            className={`${CLASE_CAMPO} ${recuperacion ? '' : 'text-center text-3xl tracking-[0.5em]'}`}
+            className={`control ${recuperacion ? '' : 'cifra text-center text-3xl tracking-[0.3em]'}`}
           />
         </div>
-
-        <BotonPrincipal enviando={enviando} texto="Verificar" textoEnviando="Verificando…" />
-
-        <p className="mt-6 border-t border-linea pt-4 text-xs leading-relaxed text-tinta-suave">
+        <button type="submit" disabled={enviando} className="boton-primario w-full">
+          {enviando ? 'Verificando…' : 'Verificar'}
+        </button>
+        <p className="text-sm text-tinta-suave">
           ¿No tiene el teléfono?{' '}
-          <button
-            type="button"
-            onClick={alternarRecuperacion}
-            className="font-medium text-tinta underline underline-offset-4 hover:text-sello"
-          >
+          <button type="button" onClick={alternarRecuperacion} className="enlace">
             {recuperacion ? 'Usar el código de la app' : 'Usar un código de recuperación'}
           </button>
           . Si perdió ambos, pida a otro administrador que restablezca su verificación.
         </p>
       </form>
-    </MarcoTarjeta>
+    </MarcoCuenta>
   )
 }

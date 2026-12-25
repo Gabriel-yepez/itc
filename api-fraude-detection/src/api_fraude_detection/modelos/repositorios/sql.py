@@ -1,8 +1,9 @@
 """Implementaciones de los repositorios sobre SQLAlchemy + PostgreSQL."""
 
+from collections.abc import Collection
 from datetime import datetime
 
-from sqlalchemy import and_, delete, func, insert, or_, select, text, update
+from sqlalchemy import Date, and_, case, cast, delete, func, insert, or_, select, text, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from ...core.cifrado import (
@@ -13,6 +14,7 @@ from ...core.cifrado import (
 )
 from ...core.errores import DemasiadasSolicitudes
 from ..dominio.entidades import (
+    ConteoAnalisis,
     ConteoFallos,
     DesafioSegundoFactor,
     EventoAuditoria,
@@ -21,6 +23,7 @@ from ..dominio.entidades import (
     Rol,
     Sesion,
     Severidad,
+    UnidadTiempo,
     Usuario,
 )
 from ..dominio.parametros import NivelRiesgo, ParametrosDeteccion
@@ -55,6 +58,7 @@ class RepositorioUsuariosSQL(RepositorioUsuarios):
         return Usuario(
             id=fila.id,
             nombre_usuario=fila.nombre_usuario,
+            nombre=fila.nombre,
             hash_contrasena=fila.hash_contrasena,
             rol=Rol(fila.rol),
             activo=fila.activo,
@@ -92,6 +96,7 @@ class RepositorioUsuariosSQL(RepositorioUsuarios):
     def guardar(self, usuario: Usuario) -> Usuario:
         fila = self._db.get(UsuarioORM, usuario.id) if usuario.id else UsuarioORM()
         fila.nombre_usuario = usuario.nombre_usuario
+        fila.nombre = usuario.nombre
         fila.hash_contrasena = usuario.hash_contrasena
         fila.rol = usuario.rol.value
         fila.activo = usuario.activo
@@ -332,13 +337,44 @@ class RepositorioAnalisisSQL(RepositorioAnalisis):
         return self._a_entidad(fila) if fila else None
 
     def listar(
-        self, usuario_id: int | None = None, limite: int = 50, desplazamiento: int = 0
+        self,
+        usuario_id: int | None = None,
+        limite: int = 50,
+        desplazamiento: int = 0,
+        niveles: Collection[NivelRiesgo] | None = None,
+        desde: datetime | None = None,
     ) -> list[RegistroAnalisis]:
         consulta = select(AnalisisORM).order_by(AnalisisORM.creado_en.desc(), AnalisisORM.id.desc())
         if usuario_id is not None:
             consulta = consulta.where(AnalisisORM.usuario_id == usuario_id)
+        if niveles is not None:
+            consulta = consulta.where(AnalisisORM.nivel_riesgo.in_([n.value for n in niveles]))
+        if desde is not None:
+            consulta = consulta.where(AnalisisORM.creado_en >= desde)
         filas = self._db.scalars(consulta.limit(limite).offset(desplazamiento))
         return [self._a_entidad(f) for f in filas]
+
+    _UNIDAD_SQL = {UnidadTiempo.DIA: "day", UnidadTiempo.SEMANA: "week", UnidadTiempo.MES: "month"}
+
+    def contar_por_tramo(
+        self, unidad: UnidadTiempo, desde: datetime, usuario_id: int | None = None
+    ) -> list[ConteoAnalisis]:
+        t = AnalisisORM
+        hora_local = func.timezone("America/Caracas", t.creado_en)
+        inicio = cast(func.date_trunc(self._UNIDAD_SQL[unidad], hora_local), Date).label("inicio")
+        minimo = func.coalesce(t.parametros["tamano_muestra_minimo"].as_integer(), 0)
+        # Misma regla que `RegistroAnalisis.datos_suficientes`.
+        suficientes = or_(t.puntaje > 0, t.total_transacciones >= minimo)
+        nivel = case((suficientes, t.nivel_riesgo), else_=None).label("nivel")
+        consulta = select(inicio, nivel, func.count(), func.sum(t.total_transacciones)).where(
+            t.creado_en >= desde
+        )
+        if usuario_id is not None:
+            consulta = consulta.where(t.usuario_id == usuario_id)
+        return [
+            ConteoAnalisis(fila[0], NivelRiesgo(fila[1]) if fila[1] else None, fila[2], fila[3])
+            for fila in self._db.execute(consulta.group_by("inicio", "nivel"))
+        ]
 
 
 class RepositorioDesafiosSQL(RepositorioDesafios):

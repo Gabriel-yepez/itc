@@ -5,6 +5,7 @@ from fastapi import Response
 from pydantic import BaseModel, Field
 
 from ..core.config import Settings
+from ..modelos.dominio.entidades import Usuario
 from ..modelos.servicios.autenticacion import (
     ConfiguracionSegundoFactor,
     ResultadoInicio,
@@ -107,6 +108,9 @@ class VistaSesion:
         return RespuestaSesion(
             usuario=self._usuarios.detalle(actual.usuario), expira_en=actual.sesion.expira_en
         )
+
+    def usuario(self, usuario: Usuario) -> UsuarioPublico:
+        return self._usuarios.detalle(usuario)
 
     def sesion_cerrada(self, respuesta: Response) -> None:
         opciones = self._opciones_cookie()

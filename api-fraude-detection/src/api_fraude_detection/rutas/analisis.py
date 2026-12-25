@@ -4,7 +4,8 @@ from fastapi import APIRouter, Depends, File, Query, UploadFile, status
 
 from ..contenedor import CtrlAnalisis, UsuarioActual
 from ..controladores.analisis import FormularioCSV, SolicitudAnalisis, formulario_csv
-from ..vistas.analisis import RespuestaAnalisis, ResumenAnalisis
+from ..modelos.dominio.entidades import Periodo
+from ..vistas.analisis import RespuestaAnalisis, RespuestaMetricas, ResumenAnalisis
 
 router = APIRouter(prefix="/analisis", tags=["Análisis de Benford"])
 
@@ -35,6 +36,13 @@ def listar_analisis(
 ):
     """Historial: los analistas ven sus propios análisis; los administradores, todos."""
     return ctrl.listar(actual, limite, desplazamiento)
+
+
+# Antes que /{analisis_id}, que si no intentaría leer "metricas" como número.
+@router.get("/metricas", response_model=RespuestaMetricas)
+def metricas(actual: UsuarioActual, ctrl: CtrlAnalisis, periodo: Periodo = Periodo.DIAS_30):
+    """Panel: cuántos análisis, de qué riesgo y cuáles revisar. Mismo alcance que el historial."""
+    return ctrl.metricas(actual, periodo)
 
 
 @router.get("/{analisis_id}", response_model=RespuestaAnalisis)

@@ -1,9 +1,9 @@
-import { useId, useState, type DragEvent, type FormEvent, type ReactNode } from 'react'
+import { useId, useState, type FormEvent } from 'react'
 
 import type {
   Canal,
   CriterioAgrupacion,
-  FormatoCsv,
+  ErrorApi,
   Moneda,
   OpcionesAnalisisCsv,
   PerfilDeteccion,
@@ -11,8 +11,11 @@ import type {
   SolicitudAnalisis,
 } from '../../api'
 import { Aviso } from '../../componentes/Aviso'
+import { Casilla, Lista, Opciones, Texto } from '../../componentes/Campos'
+import { Desplegable } from '../../componentes/Desplegable'
 import { AGRUPACION, CANAL } from '../../utilidades/etiquetas'
-import { entero, tamanoArchivo } from '../../utilidades/formato'
+import { formatoDe, type ArchivoCsv } from '../../utilidades/csv'
+import { entero } from '../../utilidades/formato'
 import {
   descargarTexto,
   ejemploManipulado,
@@ -21,6 +24,7 @@ import {
   PLANTILLA_CSV,
   type SeparadorDecimal,
 } from '../../utilidades/montos'
+import { CargaArchivo } from './CargaArchivo'
 import { GuiaArchivo } from './GuiaArchivo'
 
 export type Pedido =
@@ -40,6 +44,7 @@ interface Ajustes {
 
 const MAX_MB = 50
 const MAX_TRANSACCIONES = 500_000
+const MUESTRA_MINIMA = 300
 const DECIMAL = /^\d+(\.\d+)?$/
 
 const aDecimal = (texto: string): string | null => {
@@ -47,27 +52,64 @@ const aDecimal = (texto: string): string | null => {
   return DECIMAL.test(limpio) ? limpio : null
 }
 
-const estiloControl =
-  'w-full min-w-0 border-0 border-b border-linea-fuerte bg-transparent py-2 text-base focus:border-tinta focus:outline-none lg:py-1.5 lg:text-[0.95rem]'
+/** Solo los ajustes que difieren del perfil, o el mensaje de error del primero que no sea válido. */
+function sobrescrituras(cambios: Partial<Ajustes>, base: Ajustes): SobrescriturasParametros | string {
+  const resultado: SobrescriturasParametros = {}
+  const cambio = <K extends keyof Ajustes>(clave: K): Ajustes[K] | undefined =>
+    cambios[clave] === base[clave] ? undefined : cambios[clave]
+
+  resultado.moneda_base = cambio('moneda_base')
+
+  const agrupar = cambio('agrupar_por')
+  if (agrupar !== undefined) resultado.agrupar_por = agrupar || null
+
+  const muestra = cambio('tamano_muestra_minimo')
+  if (muestra !== undefined) {
+    const n = Number(muestra)
+    if (!Number.isInteger(n) || n < 30) return 'El mínimo de operaciones debe ser un número entero de 30 o más.'
+    resultado.tamano_muestra_minimo = n
+  }
+
+  const tasa = cambio('tasa_bcv_predeterminada')
+  if (tasa !== undefined) {
+    const valor = tasa.trim() ? aDecimal(tasa) : null
+    if (tasa.trim() && !Number(valor)) return 'La tasa BCV debe ser un número mayor que 0, por ejemplo 36,50.'
+    resultado.tasa_bcv_predeterminada = valor
+  }
+
+  const minimo = cambio('monto_minimo')
+  if (minimo !== undefined) {
+    const valor = aDecimal(minimo)
+    if (valor === null) return 'El monto mínimo debe ser un número, por ejemplo 10 o 10,50.'
+    resultado.monto_minimo = valor
+  }
+  // Sin las claves indefinidas: "sin cambios" debe verse como un objeto vacío.
+  return Object.fromEntries(Object.entries(resultado).filter(([, v]) => v !== undefined))
+}
 
 interface Props {
   perfiles: PerfilDeteccion[]
-  ejecutando: boolean
+  errorPerfiles: ErrorApi | null
+  onReintentarPerfiles: () => void
+  /** Descripción del análisis en marcha, o null. */
+  enCurso: string | null
+  errorEnvio: ErrorApi | null
   onEnviar: (pedido: Pedido) => void
   onCancelar: () => void
 }
 
-export function FormularioAnalisis({ perfiles, ejecutando, onEnviar, onCancelar }: Props) {
+export function FormularioAnalisis({
+  perfiles,
+  errorPerfiles,
+  onReintentarPerfiles,
+  enCurso,
+  errorEnvio,
+  onEnviar,
+  onCancelar,
+}: Props) {
   const id = useId()
   const [fuente, setFuente] = useState<Fuente>('csv')
-  const [archivo, setArchivo] = useState<File | null>(null)
-  const [arrastrando, setArrastrando] = useState(false)
-  const [formato, setFormato] = useState<Required<Omit<FormatoCsv, 'columnas' | 'codificacion'>>>({
-    delimitador: ';',
-    separador_decimal: ',',
-    formato_fecha: '%d/%m/%Y',
-    omitir_filas_invalidas: false,
-  })
+  const [csv, setCsv] = useState<ArchivoCsv | null>(null)
   const [texto, setTexto] = useState('')
   const [separador, setSeparador] = useState<SeparadorDecimal>(',')
   const [moneda, setMoneda] = useState<Moneda>('VES')
@@ -77,9 +119,12 @@ export function FormularioAnalisis({ perfiles, ejecutando, onEnviar, onCancelar 
   const [descripcion, setDescripcion] = useState('')
   const [guardar, setGuardar] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  /** Error del servidor que ya no aplica porque se cambiaron los datos. */
+  const [errorAtendido, setErrorAtendido] = useState<ErrorApi | null>(null)
 
   const perfil = perfiles.find((p) => p.id === perfilId) ?? perfiles.find((p) => p.predeterminado) ?? perfiles[0]
   const lectura = leerMontos(texto, separador)
+  const operaciones = fuente === 'csv' ? (csv?.muestra.filas ?? 0) : lectura.montos.length
 
   const base: Ajustes | null = perfil
     ? {
@@ -92,79 +137,26 @@ export function FormularioAnalisis({ perfiles, ejecutando, onEnviar, onCancelar 
     : null
   const ajuste = <K extends keyof Ajustes>(clave: K): Ajustes[K] | '' => cambios[clave] ?? base?.[clave] ?? ''
   const cambiar = <K extends keyof Ajustes>(clave: K, valor: Ajustes[K]) => setCambios((c) => ({ ...c, [clave]: valor }))
+  const muestraMinima = Number(ajuste('tamano_muestra_minimo')) || MUESTRA_MINIMA
 
-  function elegirPerfil(valor: string) {
-    setPerfilId(Number(valor))
-    setCambios({}) // los ajustes rápidos se recalculan desde el nuevo perfil
-  }
-
-  function elegirArchivo(nuevo: File | undefined) {
+  function limpiarErrores() {
     setError(null)
-    if (!nuevo) return
-    if (!/\.(csv|txt)$/i.test(nuevo.name)) {
-      setError('El archivo debe ser un CSV (.csv o .txt).')
-      return
-    }
-    if (nuevo.size > MAX_MB * 1024 * 1024) {
-      setError(`El archivo supera el máximo de ${MAX_MB} MB.`)
-      return
-    }
-    setArchivo(nuevo)
+    setErrorAtendido(errorEnvio)
   }
 
-  function soltar(evento: DragEvent<HTMLLabelElement>) {
-    evento.preventDefault()
-    setArrastrando(false)
-    elegirArchivo(evento.dataTransfer.files[0])
-  }
-
-  /** Solo se envían los ajustes que difieren del perfil. */
-  function sobrescrituras(): SobrescriturasParametros | string {
-    const resultado: SobrescriturasParametros = {}
-    if (!base) return resultado
-    for (const clave of Object.keys(cambios) as (keyof Ajustes)[]) {
-      const valor = cambios[clave]
-      if (valor === undefined || valor === base[clave]) continue
-      switch (clave) {
-        case 'moneda_base':
-          resultado.moneda_base = valor as Moneda
-          break
-        case 'agrupar_por':
-          resultado.agrupar_por = (valor || null) as CriterioAgrupacion | null
-          break
-        case 'tamano_muestra_minimo': {
-          const n = Number(valor)
-          if (!Number.isInteger(n) || n < 30) return 'El tamaño mínimo de muestra debe ser un entero mayor o igual a 30.'
-          resultado.tamano_muestra_minimo = n
-          break
-        }
-        case 'tasa_bcv_predeterminada': {
-          if (valor === '') {
-            resultado.tasa_bcv_predeterminada = null
-            break
-          }
-          const tasa = aDecimal(valor)
-          if (!tasa || Number(tasa) <= 0) return 'La tasa BCV debe ser un número mayor que 0 (p. ej. 36,50).'
-          resultado.tasa_bcv_predeterminada = tasa
-          break
-        }
-        case 'monto_minimo': {
-          const minimo = aDecimal(valor)
-          if (!minimo) return 'El monto mínimo debe ser un número (p. ej. 10 o 10,50).'
-          resultado.monto_minimo = minimo
-          break
-        }
-      }
-    }
-    return resultado
+  function usarEjemplo(generar: (separador: SeparadorDecimal) => string, nombre: string) {
+    limpiarErrores()
+    setFuente('pegar')
+    setTexto(generar(separador))
+    setDescripcion(nombre)
   }
 
   function enviar(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault()
-    if (ejecutando) return
-    setError(null)
+    if (enCurso || !perfil || !base) return
+    limpiarErrores()
 
-    const parametros = sobrescrituras()
+    const parametros = sobrescrituras(cambios, base)
     if (typeof parametros === 'string') {
       setError(parametros)
       return
@@ -176,21 +168,21 @@ export function FormularioAnalisis({ perfiles, ejecutando, onEnviar, onCancelar 
     }
 
     if (fuente === 'csv') {
-      if (!archivo) {
-        setError('Seleccione o arrastre un archivo CSV.')
-        return
+      if (!csv) setError('Elija primero un archivo CSV.')
+      else if (!csv.columnaMonto) setError('Indique qué columna tiene los montos.')
+      else {
+        onEnviar({
+          tipo: 'csv',
+          archivo: csv.archivo,
+          etiqueta: `Analizando ${csv.archivo.name}…`,
+          opciones: { ...comunes, perfilId: perfil.id, formato: formatoDe(csv) },
+        })
       }
-      onEnviar({
-        tipo: 'csv',
-        archivo,
-        etiqueta: `Analizando ${archivo.name}…`,
-        opciones: { ...comunes, perfilId: perfil?.id, formato },
-      })
       return
     }
 
     if (lectura.montos.length === 0) {
-      setError('Pegue al menos un monto válido, uno por línea.')
+      setError('Pegue al menos un monto, uno por línea.')
       return
     }
     if (lectura.montos.length > MAX_TRANSACCIONES) {
@@ -202,377 +194,245 @@ export function FormularioAnalisis({ perfiles, ejecutando, onEnviar, onCancelar 
       etiqueta: `Analizando ${entero(lectura.montos.length)} montos…`,
       solicitud: {
         ...comunes,
-        perfil_id: perfil?.id,
+        perfil_id: perfil.id,
         transacciones: lectura.montos.map((monto) => ({ monto, moneda, canal })),
       },
     })
   }
 
+  const errorServidor = errorEnvio === errorAtendido ? null : errorEnvio
+
   return (
-    <form onSubmit={enviar} noValidate className="mx-auto flex min-h-full w-full max-w-xl flex-col gap-8 px-5 py-7 sm:px-8 lg:max-w-none lg:px-7 lg:py-8">
-      <div>
-        <p className="rotulo">Nuevo análisis</p>
-        <h2 className="mt-1 font-serif text-[2.1rem] leading-none tracking-tight">Abrir expediente</h2>
-      </div>
+    <>
+      <h1 className="titulo text-3xl sm:text-4xl">Analizar operaciones</h1>
+      <p className="mt-2 max-w-2xl text-tinta-media">
+        Suba un extracto y sabrá si sus montos parecen naturales o fabricados. Comparamos sus dígitos con los que
+        predice la Ley de Benford.
+      </p>
 
-      {/* ---------------------------------------------------------- 01 · Datos */}
-      <Seccion numero="01" titulo="Datos">
-        <fieldset className="grid grid-cols-2 border border-tinta">
-          <legend className="sr-only">Origen de los datos</legend>
-          {(
-            [
-              ['csv', 'Archivo CSV'],
-              ['pegar', 'Pegar montos'],
-            ] as const
-          ).map(([valor, texto]) => (
-            <label
-              key={valor}
-              className="cursor-pointer py-2.5 text-center text-sm transition-colors has-checked:bg-tinta has-checked:text-papel has-focus-visible:outline-2 has-focus-visible:outline-sello"
-            >
-              <input
-                type="radio"
-                name={`${id}-fuente`}
-                value={valor}
-                checked={fuente === valor}
-                onChange={() => {
-                  setFuente(valor)
-                  setError(null)
-                }}
-                className="sr-only"
-              />
-              {texto}
-            </label>
-          ))}
-        </fieldset>
-
-        {fuente === 'csv' ? (
-          <div className="grid gap-4">
-            <label
-              onDragOver={(e) => {
-                e.preventDefault()
-                setArrastrando(true)
+      <div className="mt-7 grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <form onSubmit={enviar} noValidate className="hoja min-w-0">
+          <div className="grid grid-cols-1 gap-5 p-4 sm:p-7">
+            <Opciones
+              leyenda="Origen de los datos"
+              valor={fuente}
+              onCambio={(valor) => {
+                setFuente(valor)
+                limpiarErrores()
               }}
-              onDragLeave={() => setArrastrando(false)}
-              onDrop={soltar}
-              className={`grid cursor-pointer place-items-center gap-1 border border-dashed px-4 py-7 text-center transition-colors has-focus-visible:outline-2 has-focus-visible:outline-sello ${
-                arrastrando ? 'border-sello bg-sello/5' : 'border-linea-fuerte hover:border-tinta hover:bg-papel-claro'
-              }`}
-            >
-              <input
-                type="file"
-                accept=".csv,.txt,text/csv,text/plain"
-                className="sr-only"
-                onChange={(e) => elegirArchivo(e.target.files?.[0])}
-              />
-              {archivo ? (
-                <>
-                  <span className="font-serif text-xl break-all">{archivo.name}</span>
-                  <span className="cifra text-xs text-tinta-suave">{tamanoArchivo(archivo.size)} · clic para cambiar</span>
-                </>
-              ) : (
-                <>
-                  <span className="font-serif text-xl">
-                    <span className="hidden lg:inline">Arrastre el extracto aquí</span>
-                    <span className="lg:hidden">Toque para elegir el extracto</span>
-                  </span>
-                  <span className="text-xs text-tinta-suave">
-                    <span className="hidden lg:inline">o haga clic para buscarlo · </span>CSV hasta {MAX_MB} MB
-                  </span>
-                </>
-              )}
-            </label>
-
-            <div className="grid grid-cols-2 gap-x-4 gap-y-4 sm:grid-cols-[1.25fr_1fr_1fr] sm:gap-3 lg:grid-cols-2">
-              <Campo etiqueta="Separador" className="col-span-2 sm:col-span-1 lg:col-span-2">
-                <select
-                  value={formato.delimitador}
-                  onChange={(e) => setFormato({ ...formato, delimitador: e.target.value as typeof formato.delimitador })}
-                  className={estiloControl}
-                >
-                  <option value=";">Punto y coma</option>
-                  <option value=",">Coma</option>
-                  <option value={'\t'}>Tabulador</option>
-                  <option value="|">Barra</option>
-                </select>
-              </Campo>
-              <Campo etiqueta="Decimales">
-                <select
-                  value={formato.separador_decimal}
-                  onChange={(e) =>
-                    setFormato({ ...formato, separador_decimal: e.target.value as SeparadorDecimal })
-                  }
-                  className={estiloControl}
-                >
-                  <option value=",">1.234,56</option>
-                  <option value=".">1,234.56</option>
-                </select>
-              </Campo>
-              <Campo etiqueta="Fechas">
-                <select
-                  value={formato.formato_fecha}
-                  onChange={(e) => setFormato({ ...formato, formato_fecha: e.target.value })}
-                  className={estiloControl}
-                >
-                  <option value="%d/%m/%Y">dd/mm/aaaa</option>
-                  <option value="%Y-%m-%d">aaaa-mm-dd</option>
-                  <option value="%d-%m-%Y">dd-mm-aaaa</option>
-                </select>
-              </Campo>
-            </div>
-
-            <Casilla
-              marcada={formato.omitir_filas_invalidas}
-              onCambio={(v) => setFormato({ ...formato, omitir_filas_invalidas: v })}
-            >
-              Omitir filas inválidas en lugar de detener el análisis
-            </Casilla>
-
-            <p className="text-xs leading-relaxed text-tinta-suave">
-              Columna obligatoria: <code className="cifra text-tinta">monto</code>. Opcionales: fecha, moneda, canal,
-              tipo, cuenta, tasa_bcv.
-            </p>
-            <GuiaArchivo
-              maxMb={MAX_MB}
-              maxFilas={MAX_TRANSACCIONES}
-              muestraMinima={perfil?.parametros.tamano_muestra_minimo ?? 300}
-              onDescargarPlantilla={() => descargarTexto('plantilla_transacciones.csv', PLANTILLA_CSV)}
+              opciones={[
+                { valor: 'csv', texto: 'Subir archivo' },
+                { valor: 'pegar', texto: 'Pegar montos' },
+              ]}
             />
-          </div>
-        ) : (
-          <div className="grid gap-3">
-            <Campo etiqueta="Montos, uno por línea">
-              <textarea
-                value={texto}
-                onChange={(e) => setTexto(e.target.value)}
-                rows={9}
-                spellCheck={false}
-                placeholder={separador === ',' ? '1.520,75\n48,00\n12.300,00' : '1,520.75\n48.00\n12,300.00'}
-                className="cifra mt-1 w-full resize-y border border-linea-fuerte bg-papel-claro/70 p-2.5 text-sm focus:border-tinta focus:outline-none"
-              />
-            </Campo>
-            <p className="cifra text-xs text-tinta-suave" aria-live="polite">
-              {entero(lectura.montos.length)} montos válidos · máx. {entero(MAX_TRANSACCIONES)}
-              {lectura.lineasInvalidas > 0 && (
-                <span className="text-sello"> · {entero(lectura.lineasInvalidas)} líneas ignoradas</span>
-              )}
-            </p>
-            <div className="grid grid-cols-3 gap-3">
-              <Campo etiqueta="Decimales">
-                <select
-                  value={separador}
-                  onChange={(e) => setSeparador(e.target.value as SeparadorDecimal)}
-                  className={estiloControl}
-                >
-                  <option value=",">1.234,56</option>
-                  <option value=".">1,234.56</option>
-                </select>
-              </Campo>
-              <Campo etiqueta="Moneda">
-                <select value={moneda} onChange={(e) => setMoneda(e.target.value as Moneda)} className={estiloControl}>
-                  <option value="VES">Bolívares</option>
-                  <option value="USD">Dólares</option>
-                </select>
-              </Campo>
-              <Campo etiqueta="Canal">
-                <select value={canal} onChange={(e) => setCanal(e.target.value as Canal)} className={estiloControl}>
-                  {Object.entries(CANAL).map(([valor, nombre]) => (
-                    <option key={valor} value={valor}>
-                      {nombre}
-                    </option>
-                  ))}
-                </select>
-              </Campo>
-            </div>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-tinta-suave">
-              <span>Practicar con:</span>
-              <button
-                type="button"
-                onClick={() => setTexto(ejemploNatural(separador))}
-                className="font-medium text-tinta underline underline-offset-4 hover:text-conforme"
-              >
-                datos naturales
-              </button>
-              <button
-                type="button"
-                onClick={() => setTexto(ejemploManipulado(separador))}
-                className="font-medium text-tinta underline underline-offset-4 hover:text-sello"
-              >
-                datos manipulados
-              </button>
-            </div>
-          </div>
-        )}
-      </Seccion>
 
-      {/* ---------------------------------------------------------- 02 · Perfil */}
-      <Seccion numero="02" titulo="Perfil de detección">
-        {perfil ? (
-          <>
-            <select
-              aria-label="Perfil de detección"
-              value={perfil.id}
-              onChange={(e) => elegirPerfil(e.target.value)}
-              className={`${estiloControl} text-base`}
-            >
-              {perfiles.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.nombre}
-                </option>
-              ))}
-            </select>
-            {(perfil.predeterminado || perfil.descripcion) && (
-              <p className="text-xs leading-relaxed text-tinta-suave">
-                {perfil.predeterminado && <span className="rotulo mr-1.5 text-[0.6rem] text-conforme">Predeterminado</span>}
-                {perfil.descripcion}
+            {fuente === 'csv' ? (
+              <CargaArchivo
+                maxMb={MAX_MB}
+                maxFilas={MAX_TRANSACCIONES}
+                valor={csv}
+                onCambio={(nuevo) => {
+                  limpiarErrores()
+                  setCsv(nuevo)
+                }}
+              />
+            ) : (
+              <div className="grid grid-cols-1 gap-4">
+                <div>
+                  <label htmlFor={`${id}-montos`} className="etiqueta">
+                    Montos, uno por línea
+                  </label>
+                  <textarea
+                    id={`${id}-montos`}
+                    value={texto}
+                    onChange={(e) => setTexto(e.target.value)}
+                    rows={8}
+                    spellCheck={false}
+                    placeholder={separador === ',' ? '1.520,75\n48,00\n12.300,00' : '1,520.75\n48.00\n12,300.00'}
+                    aria-describedby={`${id}-conteo`}
+                    className="control cifra resize-y"
+                  />
+                  <p id={`${id}-conteo`} className="cifra mt-1.5 text-sm text-tinta-suave" aria-live="polite">
+                    {lectura.montos.length === 1 ? '1 monto válido' : `${entero(lectura.montos.length)} montos válidos`}
+                    {lectura.lineasInvalidas > 0 && (
+                      <span className="text-riesgo-medio">
+                        {lectura.lineasInvalidas === 1
+                          ? '. Se ignora 1 línea que no es un monto.'
+                          : `. Se ignoran ${entero(lectura.lineasInvalidas)} líneas que no son montos.`}
+                      </span>
+                    )}
+                  </p>
+                </div>
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <Lista etiqueta="Montos escritos como" valor={separador} onCambio={(v) => setSeparador(v as SeparadorDecimal)}>
+                    <option value=",">1.234,56</option>
+                    <option value=".">1,234.56</option>
+                  </Lista>
+                  <Lista etiqueta="Moneda" valor={moneda} onCambio={(v) => setMoneda(v as Moneda)}>
+                    <option value="VES">Bolívares</option>
+                    <option value="USD">Dólares</option>
+                  </Lista>
+                  <Lista etiqueta="Canal" valor={canal} onCambio={(v) => setCanal(v as Canal)}>
+                    {Object.entries(CANAL).map(([valor, nombre]) => (
+                      <option key={valor} value={valor}>
+                        {nombre}
+                      </option>
+                    ))}
+                  </Lista>
+                </div>
+              </div>
+            )}
+
+            {operaciones > 0 && operaciones < muestraMinima && (
+              <Aviso tipo="advertencia" titulo="Son pocas operaciones">
+                Con menos de {entero(muestraMinima)} el resultado es solo orientativo. Si puede, use un período más largo.
+              </Aviso>
+            )}
+
+            {operaciones === 0 && (
+              <p className="text-[0.95rem] text-tinta-media">
+                ¿Quiere probar primero? Use montos{' '}
+                <button type="button" onClick={() => usarEjemplo(ejemploNatural, 'Ejemplo con montos naturales')} className="enlace">
+                  naturales
+                </button>{' '}
+                o{' '}
+                <button type="button" onClick={() => usarEjemplo(ejemploManipulado, 'Ejemplo con montos fabricados')} className="enlace">
+                  fabricados
+                </button>{' '}
+                de ejemplo.
               </p>
             )}
-          </>
-        ) : (
-          <p className="text-sm text-tinta-suave">Cargando perfiles…</p>
-        )}
+          </div>
 
-        <details className="group border-t border-linea pt-3">
-          <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between text-sm font-medium [&::-webkit-details-marker]:hidden">
-            Ajustes para este análisis
-            <span className="font-mono text-tinta-suave transition-transform group-open:rotate-45" aria-hidden="true">
-              +
-            </span>
-          </summary>
-          <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-5">
-            <Campo etiqueta="Moneda base">
-              <select
-                value={ajuste('moneda_base')}
-                onChange={(e) => cambiar('moneda_base', e.target.value as Moneda)}
-                className={estiloControl}
-              >
-                <option value="VES">Bolívares (VES)</option>
-                <option value="USD">Dólares (USD)</option>
-              </select>
-            </Campo>
-            <Campo etiqueta="Tasa BCV (Bs/US$)">
-              <input
-                inputMode="decimal"
-                placeholder="36,50"
-                value={ajuste('tasa_bcv_predeterminada')}
-                onChange={(e) => cambiar('tasa_bcv_predeterminada', e.target.value)}
-                className={`${estiloControl} cifra`}
+          <div className="grid grid-cols-1 gap-5 border-t border-linea p-4 sm:p-7">
+            <div className="grid gap-5 sm:grid-cols-2">
+              <Texto
+                etiqueta={
+                  <>
+                    Nombre del análisis <span className="font-normal text-tinta-suave">(opcional)</span>
+                  </>
+                }
+                value={descripcion}
+                maxLength={255}
+                onCambio={setDescripcion}
+                placeholder="Pago Móvil Maracay, marzo"
+                ayuda="Le servirá para encontrarlo en el historial."
               />
-            </Campo>
-            <Campo etiqueta="Monto mínimo">
-              <input
-                inputMode="decimal"
-                value={ajuste('monto_minimo')}
-                onChange={(e) => cambiar('monto_minimo', e.target.value)}
-                className={`${estiloControl} cifra`}
-              />
-            </Campo>
-            <Campo etiqueta="Muestra mínima">
-              <input
-                type="number"
-                min={30}
-                step={1}
-                value={ajuste('tamano_muestra_minimo')}
-                onChange={(e) => cambiar('tamano_muestra_minimo', e.target.value)}
-                className={`${estiloControl} cifra`}
-              />
-            </Campo>
-            <div className="col-span-2">
-              <Campo etiqueta="Segmentar resultados">
-                <select
-                  value={ajuste('agrupar_por')}
-                  onChange={(e) => cambiar('agrupar_por', e.target.value as CriterioAgrupacion | '')}
-                  className={estiloControl}
+              {perfil ? (
+                <Lista
+                  etiqueta="Perfil de detección"
+                  valor={perfil.id}
+                  onCambio={(valor) => {
+                    setPerfilId(Number(valor))
+                    setCambios({}) // los ajustes se recalculan desde el nuevo perfil
+                  }}
+                  ayuda={perfil.descripcion}
                 >
-                  <option value="">Sin segmentar</option>
+                  {perfiles.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.nombre}
+                    </option>
+                  ))}
+                </Lista>
+              ) : errorPerfiles ? (
+                <Aviso titulo="No se cargaron los perfiles">
+                  {errorPerfiles.message}{' '}
+                  <button type="button" onClick={onReintentarPerfiles} className="enlace">
+                    Reintentar
+                  </button>
+                </Aviso>
+              ) : (
+                <p className="self-center text-tinta-suave">Cargando perfiles…</p>
+              )}
+            </div>
+
+            <Casilla marcada={guardar} onCambio={setGuardar}>
+              Guardar el resultado en el historial
+            </Casilla>
+
+            <Desplegable
+              titulo="Ajustes avanzados"
+              resumen="Moneda, tasa BCV, monto mínimo y comparación por cuenta o canal"
+              className="border-t border-linea pt-2"
+            >
+              <div className="grid gap-5 sm:grid-cols-2">
+                <Lista etiqueta="Analizar en" valor={ajuste('moneda_base')} onCambio={(v) => cambiar('moneda_base', v as Moneda)}>
+                  <option value="VES">Bolívares</option>
+                  <option value="USD">Dólares</option>
+                </Lista>
+                <Texto
+                  etiqueta="Tasa BCV (Bs por US$)"
+                  inputMode="decimal"
+                  placeholder="36,50"
+                  value={ajuste('tasa_bcv_predeterminada')}
+                  onCambio={(v) => cambiar('tasa_bcv_predeterminada', v)}
+                  ayuda="Para las operaciones que no traen su propia tasa."
+                />
+                <Texto
+                  etiqueta="Ignorar montos menores a"
+                  inputMode="decimal"
+                  value={ajuste('monto_minimo')}
+                  onCambio={(v) => cambiar('monto_minimo', v)}
+                />
+                <Texto
+                  etiqueta="Mínimo de operaciones"
+                  type="number"
+                  min={30}
+                  step={1}
+                  value={ajuste('tamano_muestra_minimo')}
+                  onCambio={(v) => cambiar('tamano_muestra_minimo', v)}
+                  ayuda="Con menos, el resultado no suma puntaje."
+                />
+                <Lista
+                  etiqueta="Comparar resultados"
+                  valor={ajuste('agrupar_por')}
+                  onCambio={(v) => cambiar('agrupar_por', v as CriterioAgrupacion | '')}
+                >
+                  <option value="">Todo junto</option>
                   {Object.entries(AGRUPACION).map(([valor, nombre]) => (
                     <option key={valor} value={valor}>
                       {nombre}
                     </option>
                   ))}
-                </select>
-              </Campo>
+                </Lista>
+              </div>
+            </Desplegable>
+
+            <div className="grid grid-cols-1 gap-4" aria-live="polite">
+              {error && <Aviso>{error}</Aviso>}
+              {!error && !enCurso && errorServidor && (
+                <Aviso titulo="El análisis no se completó" validaciones={errorServidor.validaciones}>
+                  {errorServidor.message}
+                </Aviso>
+              )}
+              {enCurso ? (
+                <div className="rounded-md bg-papel p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+                    <p className="min-w-0 font-medium break-words">{enCurso}</p>
+                    <button type="button" onClick={onCancelar} className="enlace min-h-11 text-[0.95rem]">
+                      Cancelar
+                    </button>
+                  </div>
+                  <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-papel-hondo" aria-hidden="true">
+                    <div className="h-full w-2/5 animate-barrido rounded-full bg-petroleo" />
+                  </div>
+                </div>
+              ) : (
+                <button type="submit" disabled={!perfil} className="boton-primario w-full text-lg sm:w-auto sm:justify-self-start sm:px-8">
+                  {operaciones > 1 ? `Analizar ${entero(operaciones)} operaciones` : 'Analizar'}
+                </button>
+              )}
             </div>
           </div>
-        </details>
-      </Seccion>
+        </form>
 
-      {/* ---------------------------------------------------------- 03 · Registro */}
-      <Seccion numero="03" titulo="Registro">
-        <Campo etiqueta="Descripción (opcional)">
-          <input
-            value={descripcion}
-            maxLength={255}
-            onChange={(e) => setDescripcion(e.target.value)}
-            placeholder="Ej. Pago Móvil agencia Maracay, marzo"
-            className={estiloControl}
-          />
-        </Campo>
-        <Casilla marcada={guardar} onCambio={setGuardar}>
-          Guardar en el historial de análisis
-        </Casilla>
-      </Seccion>
-
-      <div className="mt-auto grid gap-3 pb-2" aria-live="polite">
-        {error && <Aviso>{error}</Aviso>}
-        <button
-          type="submit"
-          disabled={ejecutando || !perfil}
-          className="group flex w-full items-center justify-between bg-tinta px-5 py-3.5 text-papel transition-colors duration-300 hover:bg-sello disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-tinta"
-        >
-          <span className="font-medium tracking-wide">{ejecutando ? 'Analizando…' : 'Analizar'}</span>
-          <span aria-hidden="true" className="font-mono transition-transform duration-300 group-hover:translate-x-1">
-            →
-          </span>
-        </button>
-        {ejecutando && (
-          <button type="button" onClick={onCancelar} className="text-sm text-tinta-suave underline underline-offset-4">
-            Cancelar análisis
-          </button>
-        )}
+        <GuiaArchivo
+          maxMb={MAX_MB}
+          maxFilas={MAX_TRANSACCIONES}
+          muestraMinima={muestraMinima}
+          onDescargarPlantilla={() => descargarTexto('plantilla_transacciones.csv', PLANTILLA_CSV)}
+        />
       </div>
-    </form>
-  )
-}
-
-function Seccion({ numero, titulo, children }: { numero: string; titulo: string; children: ReactNode }) {
-  return (
-    <section className="grid gap-4">
-      <h3 className="flex items-baseline gap-3 border-b border-tinta pb-1.5">
-        <span className="cifra text-xs text-sello">{numero}</span>
-        <span className="rotulo text-tinta">{titulo}</span>
-      </h3>
-      {children}
-    </section>
-  )
-}
-
-function Campo({ etiqueta, className = '', children }: { etiqueta: string; className?: string; children: ReactNode }) {
-  return (
-    <label className={`block min-w-0 ${className}`}>
-      <span className="rotulo text-[0.62rem]">{etiqueta}</span>
-      {children}
-    </label>
-  )
-}
-
-function Casilla({
-  marcada,
-  onCambio,
-  children,
-}: {
-  marcada: boolean
-  onCambio: (valor: boolean) => void
-  children: ReactNode
-}) {
-  return (
-    <label className="flex cursor-pointer items-start gap-2.5 py-0.5 text-sm text-tinta-media">
-      <input
-        type="checkbox"
-        checked={marcada}
-        onChange={(e) => onCambio(e.target.checked)}
-        className="mt-0.5 size-4 shrink-0 accent-tinta"
-      />
-      {children}
-    </label>
+    </>
   )
 }

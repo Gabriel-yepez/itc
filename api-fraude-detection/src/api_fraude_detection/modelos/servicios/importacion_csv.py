@@ -93,11 +93,12 @@ def leer_transacciones_csv(
     transacciones: list[Transaccion] = []
     errores: list[str] = []
     omitidas = 0
-    for numero, fila in enumerate(lector, start=2):
+    for fila in lector:
+        numero = lector.line_num  # la que se ve al abrir el archivo, contando líneas en blanco
         if len(transacciones) >= max_filas:
             raise DatosInsuficientes(f"El archivo supera el máximo de {max_filas} filas")
         fila = {k.strip().lower(): (v or "").strip() for k, v in fila.items() if isinstance(k, str)}
-        datos: dict = {}
+        datos: dict = {"fila": numero}
         try:
             for campo, columna in columnas.items():
                 valor = fila.get(columna, "")

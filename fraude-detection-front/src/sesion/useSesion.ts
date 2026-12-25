@@ -11,7 +11,8 @@ export interface AvisoSesion {
 
 export type EstadoSesion =
   | { fase: 'verificando' }
-  | { fase: 'anonima'; aviso?: AvisoSesion }
+  /** `salida`: el usuario cerró la sesión a propósito, así que no se recuerda dónde estaba. */
+  | { fase: 'anonima'; aviso?: AvisoSesion; salida?: boolean }
   /** Contraseña correcta; falta el código de la app de autenticación. */
   | { fase: 'segundo_factor' }
   | { fase: 'activa'; usuario: UsuarioPublico }
@@ -90,6 +91,23 @@ export function useSesion() {
     })
   }, [])
 
+  /** Quitarlo también cierra todas las sesiones. */
+  const segundoFactorDesactivado = useCallback(() => {
+    setEstado({
+      fase: 'anonima',
+      aviso: {
+        tipo: 'info',
+        titulo: 'Verificación en dos pasos desactivada',
+        mensaje: 'Ingrese de nuevo, solo con su contraseña.',
+      },
+    })
+  }, [])
+
+  const perfilActualizado = useCallback((usuario: UsuarioPublico) => {
+    // Si la sesión se cerró mientras se guardaba, no se reabre.
+    setEstado((previo) => (previo.fase === 'activa' ? { fase: 'activa', usuario } : previo))
+  }, [])
+
   /** Cambiar la contraseña revoca todas las sesiones: se vuelve a ingresar con la nueva. */
   const contrasenaCambiada = useCallback(() => {
     setEstado({
@@ -102,7 +120,7 @@ export function useSesion() {
     try {
       await api.auth.cerrarSesion()
     } finally {
-      setEstado({ fase: 'anonima' })
+      setEstado({ fase: 'anonima', salida: true })
     }
   }, [])
 
@@ -114,5 +132,7 @@ export function useSesion() {
     cerrarSesion,
     contrasenaCambiada,
     segundoFactorActivado,
+    segundoFactorDesactivado,
+    perfilActualizado,
   }
 }

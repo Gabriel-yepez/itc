@@ -112,7 +112,7 @@ claves**: la privada de age y `CLAVES_CIFRADO`.
 ## Cifrado de los datos
 
 - **En la aplicación**: la descripción y el resultado de cada análisis (montos, cuentas
-  señaladas) y los secretos de doble factor se guardan cifrados con AES-256-GCM
+  y operaciones señaladas) y los secretos de doble factor se guardan cifrados con AES-256-GCM
   (`CLAVES_CIFRADO`). Un acceso directo a la base, un volcado o un respaldo no los revela.
   Para **rotar** la clave, agregue una nueva al principio de `CLAVES_CIFRADO` (separadas por
   comas) y reinicie la API. Lo nuevo se cifra con ella y lo anterior se sigue leyendo con las

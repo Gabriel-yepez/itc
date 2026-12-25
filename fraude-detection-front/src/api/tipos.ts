@@ -44,12 +44,17 @@ export interface Credenciales {
 
 export interface UsuarioPublico {
   id: number
+  /** Con lo que ingresa; no se puede cambiar. */
   nombre_usuario: string
+  /** Nombre visible que cada quien edita en su perfil; vacío si no lo puso. */
+  nombre: string
   rol: Rol
   activo: boolean
   /** Contraseña asignada por otra persona: hasta cambiarla, la API solo permite cambiarla o salir. */
   debe_cambiar_contrasena: boolean
   segundo_factor_activo: boolean
+  /** Los administradores no pueden desactivarlo (salvo que el servidor no lo exija). */
+  segundo_factor_obligatorio: boolean
   /** Administrador sin doble factor: hasta configurarlo, la API solo permite hacerlo o salir. */
   debe_configurar_segundo_factor: boolean
   creado_en: FechaHora
@@ -306,6 +311,27 @@ export interface ResultadoGrupo {
   hallazgos: string[]
 }
 
+export interface MotivoSenalamiento {
+  senal: PruebaBenford | 'umbral' | 'redondeo'
+  digito: number | null
+  umbral: string | null
+}
+
+export interface OperacionSenalada {
+  /** Fila en el archivo (la cabecera es la 1) o posición en la lista enviada. */
+  fila: number
+  id: string | null
+  fecha: string | null
+  monto: Decimal
+  moneda: Moneda
+  /** En la moneda base, si es distinto: es sobre el que se miran los dígitos. */
+  monto_convertido: Decimal | null
+  canal: Canal
+  tipo: 'debito' | 'credito' | null
+  cuenta: string | null
+  motivos: MotivoSenalamiento[]
+}
+
 export interface ResultadoAnalisis {
   moneda_base: Moneda
   total_recibidas: number
@@ -323,6 +349,9 @@ export interface ResultadoAnalisis {
   nivel_riesgo: NivelRiesgo
   hallazgos: string[]
   advertencias: string[]
+  /** Las que conviene revisar primero (hasta 100). null: análisis anterior a que existiera la lista. */
+  operaciones_senaladas: OperacionSenalada[] | null
+  total_senaladas: number
 }
 
 export interface Analisis {
@@ -343,7 +372,29 @@ export interface ResumenAnalisis {
   puntaje: number
   nivel_riesgo: NivelRiesgo
   total_transacciones: number
+  /** False: hubo muy pocas operaciones para evaluar el riesgo (el 0 no significa «riesgo bajo»). */
+  datos_suficientes: boolean
   creado_en: FechaHora
+}
+
+export type PeriodoMetricas = '30d' | '90d' | '12m'
+
+export interface PuntoSerie {
+  /** Primer día del tramo, `AAAA-MM-DD` en hora de Venezuela. */
+  inicio: string
+  total: number
+  por_revisar: number
+}
+
+export interface Metricas {
+  total: number
+  operaciones: number
+  /** Riesgo alto o crítico. */
+  por_revisar: number
+  niveles: Record<NivelRiesgo | 'sin_datos', number>
+  unidad: 'dia' | 'semana' | 'mes'
+  serie: PuntoSerie[]
+  recientes_por_revisar: ResumenAnalisis[]
 }
 
 export interface Paginacion {

@@ -7,11 +7,13 @@ from pydantic import Field
 
 from ..core.errores import DatosInsuficientes
 from ..core.limites import LimitadorConcurrencia
+from ..modelos.dominio.detector import cantidad_ve
+from ..modelos.dominio.entidades import Periodo
 from ..modelos.dominio.transacciones import Transaccion
 from ..modelos.servicios.analisis import ServicioAnalisis
 from ..modelos.servicios.autenticacion import UsuarioAutenticado
 from ..modelos.servicios.importacion_csv import FormatoCSV, leer_transacciones_csv
-from ..vistas.analisis import RespuestaAnalisis, ResumenAnalisis, VistaAnalisis
+from ..vistas.analisis import RespuestaAnalisis, RespuestaMetricas, ResumenAnalisis, VistaAnalisis
 from .base import Solicitud
 
 _TAMANO_BLOQUE = 1024 * 1024
@@ -100,7 +102,14 @@ class ControladorAnalisis:
             formato = FormatoCSV.model_validate(_json_opcional(formulario.formato, "formato") or {})
             transacciones, omitidas = leer_transacciones_csv(contenido, formato, self._max_transacciones)
             del contenido
-            advertencias = [f"Se omitieron {omitidas} filas inválidas del CSV."] if omitidas else None
+            advertencias = None
+            if omitidas:
+                no_leidas = cantidad_ve(
+                    omitidas,
+                    "fila del archivo no se pudo leer y quedó",
+                    "filas del archivo no se pudieron leer y quedaron",
+                )
+                advertencias = [f"{no_leidas} fuera del análisis."]
             registro = self._servicio.analizar(
                 transacciones,
                 actual,
@@ -114,6 +123,9 @@ class ControladorAnalisis:
 
     def listar(self, actual: UsuarioAutenticado, limite: int, desplazamiento: int) -> list[ResumenAnalisis]:
         return self._vista.lista(self._servicio.listar(actual, limite, desplazamiento))
+
+    def metricas(self, actual: UsuarioAutenticado, periodo: Periodo) -> RespuestaMetricas:
+        return self._vista.metricas(self._servicio.metricas(actual, periodo))
 
     def obtener(self, analisis_id: int, actual: UsuarioAutenticado) -> RespuestaAnalisis:
         return self._vista.detalle(self._servicio.obtener(analisis_id, actual))

@@ -3,9 +3,11 @@ la implementación concreta (SQLAlchemy, memoria, ...) se inyecta en `api/depend
 """
 
 from abc import ABC, abstractmethod
+from collections.abc import Collection
 from datetime import datetime
 
 from ..dominio.entidades import (
+    ConteoAnalisis,
     ConteoFallos,
     DesafioSegundoFactor,
     EventoAuditoria,
@@ -13,8 +15,10 @@ from ..dominio.entidades import (
     RegistroAnalisis,
     Sesion,
     Severidad,
+    UnidadTiempo,
     Usuario,
 )
+from ..dominio.parametros import NivelRiesgo
 
 
 class RepositorioUsuarios(ABC):
@@ -149,8 +153,19 @@ class RepositorioAnalisis(ABC):
 
     @abstractmethod
     def listar(
-        self, usuario_id: int | None = None, limite: int = 50, desplazamiento: int = 0
+        self,
+        usuario_id: int | None = None,
+        limite: int = 50,
+        desplazamiento: int = 0,
+        niveles: Collection[NivelRiesgo] | None = None,
+        desde: datetime | None = None,
     ) -> list[RegistroAnalisis]: ...
+
+    @abstractmethod
+    def contar_por_tramo(
+        self, unidad: UnidadTiempo, desde: datetime, usuario_id: int | None = None
+    ) -> list[ConteoAnalisis]:
+        """Análisis creados a partir de `desde`, agrupados por tramo (hora de Venezuela) y nivel."""
 
 
 class UnidadDeTrabajo(ABC):

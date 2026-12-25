@@ -345,16 +345,27 @@ class ServicioAutenticacion:
         self._auditoria.registrar("segundo_factor_activado", usuario=usuario)
         return codigos
 
-    def desactivar_segundo_factor(self, usuario: Usuario, contrasena: str, codigo: str) -> None:
+    def desactivar_segundo_factor(
+        self, usuario: Usuario, contrasena: str, codigo: str, ip: str | None
+    ) -> None:
         if usuario.rol is Rol.ADMIN and self._settings.exigir_segundo_factor_admin:
             raise PermisoDenegado("La verificación en dos pasos es obligatoria para los administradores")
+        # Mismo cupo que el inicio de sesión: una sesión robada no sirve para adivinar la contraseña.
+        momento, ip = self._reloj(), ip or _IP_DESCONOCIDA
+        self._intentos.reservar(usuario.nombre_usuario, ip)
+        conteo = self._exigir_cupo_de_intentos(usuario.nombre_usuario, ip, momento)
         usuario = self._usuarios.obtener_por_id(usuario.id) or usuario
         if not usuario.totp_activo or not usuario.totp_secreto:
             raise Conflicto("La verificación en dos pasos no está activa")
         if not seguridad.verificar_contrasena(usuario.hash_contrasena, contrasena) or (
-            totp.verificar(usuario.totp_secreto, codigo, self._reloj(), usuario.totp_ultimo_paso) is None
+            totp.verificar(usuario.totp_secreto, codigo, momento, usuario.totp_ultimo_paso) is None
         ):
+            self._auditoria.registrar(
+                "segundo_factor_desactivacion_fallida", Severidad.ADVERTENCIA, usuario=usuario
+            )
+            self._registrar_intento_fallido(usuario.nombre_usuario, ip, momento, conteo)
             raise CredencialesInvalidas("Contraseña o código incorrectos")
+        self._intentos.limpiar(usuario.nombre_usuario, ip)
         self._quitar_segundo_factor(usuario)
         self._auditoria.registrar("segundo_factor_desactivado", Severidad.ADVERTENCIA, usuario=usuario)
 
@@ -440,18 +451,33 @@ class ServicioAutenticacion:
             self._auditoria.registrar("usuario_actualizado", severidad, usuario=usuario, **cambios)
         return usuario
 
-    def cambiar_contrasena(self, usuario: Usuario, actual: str, nueva: str) -> None:
+    def actualizar_perfil_propio(self, usuario: Usuario, nombre: str) -> Usuario:
+        usuario = self._usuarios.obtener_por_id(usuario.id) or usuario
+        if usuario.nombre != nombre:
+            usuario.nombre = nombre
+            self._usuarios.guardar(usuario)
+            # Sin el nombre: el registro es inmutable y un dato personal no se podría borrar de él.
+            self._auditoria.registrar("perfil_propio_actualizado", usuario=usuario)
+        return usuario
+
+    def cambiar_contrasena(self, usuario: Usuario, actual: str, nueva: str, ip: str | None) -> None:
         # Espera a que termine cualquier inicio de sesión en curso de esta cuenta: si no, uno que
         # ya validó la contraseña vieja crearía su sesión después de la revocación y sobreviviría.
         self._intentos.esperar_usuario(usuario.nombre_usuario)
+        # Mismo cupo que el inicio de sesión: una sesión robada no sirve para adivinar la contraseña.
+        momento, ip = self._reloj(), ip or _IP_DESCONOCIDA
+        self._intentos.reservar(usuario.nombre_usuario, ip)
+        conteo = self._exigir_cupo_de_intentos(usuario.nombre_usuario, ip, momento)
         usuario = self._usuarios.obtener_por_id(usuario.id) or usuario
         if not seguridad.verificar_contrasena(usuario.hash_contrasena, actual):
             self._auditoria.registrar("cambio_contrasena_fallido", Severidad.ADVERTENCIA, usuario=usuario)
+            self._registrar_intento_fallido(usuario.nombre_usuario, ip, momento, conteo)
             raise CredencialesInvalidas("La contraseña actual no es correcta")
         if actual == nueva:
             raise ErrorDominio("La nueva contraseña debe ser distinta de la actual")
         usuario.hash_contrasena = seguridad.hashear_contrasena(nueva)
         usuario.debe_cambiar_contrasena = False
+        self._intentos.limpiar(usuario.nombre_usuario, ip)
         self._usuarios.guardar(usuario)
         self._sesiones.revocar_de_usuario(usuario.id)
         self._auditoria.registrar("contrasena_cambiada", usuario=usuario)

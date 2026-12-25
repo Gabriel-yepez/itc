@@ -1,11 +1,12 @@
 from fastapi import APIRouter, Request, Response, status
 
-from ..contenedor import CtrlAuth, SesionActual
+from ..contenedor import CtrlAuth, SesionActual, UsuarioActual
 from ..controladores.auth import (
     SolicitudCambioContrasena,
     SolicitudConfigurarSegundoFactor,
     SolicitudDesactivarSegundoFactor,
     SolicitudLogin,
+    SolicitudPerfilPropio,
     SolicitudSegundoFactor,
 )
 from ..vistas.sesion import (
@@ -14,6 +15,7 @@ from ..vistas.sesion import (
     RespuestaInicio,
     RespuestaSesion,
 )
+from ..vistas.usuarios import UsuarioPublico
 
 router = APIRouter(prefix="/auth", tags=["Autenticación"])
 
@@ -43,12 +45,22 @@ def sesion_actual(actual: SesionActual, ctrl: CtrlAuth):
     return ctrl.sesion_actual(actual)
 
 
+@router.patch("/perfil", response_model=UsuarioPublico)
+def actualizar_perfil(datos: SolicitudPerfilPropio, actual: UsuarioActual, ctrl: CtrlAuth):
+    """Cambia el nombre visible de la propia cuenta."""
+    return ctrl.actualizar_perfil(datos, actual)
+
+
 @router.post("/cambiar-contrasena", status_code=status.HTTP_204_NO_CONTENT)
 def cambiar_contrasena(
-    datos: SolicitudCambioContrasena, actual: SesionActual, response: Response, ctrl: CtrlAuth
+    datos: SolicitudCambioContrasena,
+    actual: SesionActual,
+    request: Request,
+    response: Response,
+    ctrl: CtrlAuth,
 ) -> None:
     """Cambia la contraseña y cierra todas las sesiones del usuario (incluida la actual)."""
-    ctrl.cambiar_contrasena(datos, actual, response)
+    ctrl.cambiar_contrasena(datos, actual, request, response)
 
 
 @router.post("/segundo-factor/configurar", response_model=ConfiguracionSegundoFactorPublica)
@@ -70,7 +82,11 @@ def activar_segundo_factor(
 
 @router.post("/segundo-factor/desactivar", status_code=status.HTTP_204_NO_CONTENT)
 def desactivar_segundo_factor(
-    datos: SolicitudDesactivarSegundoFactor, actual: SesionActual, response: Response, ctrl: CtrlAuth
+    datos: SolicitudDesactivarSegundoFactor,
+    actual: SesionActual,
+    request: Request,
+    response: Response,
+    ctrl: CtrlAuth,
 ) -> None:
     """Solo analistas: para los administradores es obligatorio."""
-    ctrl.desactivar_segundo_factor(datos, actual, response)
+    ctrl.desactivar_segundo_factor(datos, actual, request, response)
