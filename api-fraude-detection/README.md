@@ -18,6 +18,10 @@ uv run api-fraude-detection   # http://127.0.0.1:8000/docs
 uv run pytest                 # corre contra la base fraude_pruebas
 ```
 
+La configuración `api-verificacion` de `.claude/launch.json` lee sus variables de
+`.env.verificacion`, que git ignora. En otro equipo, créelo a partir de `.env.example` apuntando a
+`fraude_pruebas`. No escriba credenciales en `launch.json`: ese archivo sí se publica.
+
 Al iniciar, la API aplica las migraciones de Alembic pendientes y crea el usuario
 administrador (si la BD está vacía) y el perfil predeterminado **"Banca venezolana - referencia"**.
 
